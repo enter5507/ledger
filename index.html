@@ -931,11 +931,12 @@ function ppUseSave(pid,rid,t){const p=S.prepaid.find(x=>x.id===pid),r=rid?S.reco
   const o={type:'ppu',pp:pid,amt,date,bud,rate:rate||0,item:p.name+'（使用）',cur:p.cur,note};
   if(r)Object.assign(r,o);else S.records.push({id:uid(),...o});
   if(rate>0)S.rates[p.cur]=rate;save();doneForm()}
+function advLine(c,base){const sm=advSum().filter(o=>o.cur===c),ow=r2(sm.filter(o=>o.v>0).reduce((q,o)=>q+o.v,0)),oe=r2(sm.filter(o=>o.v<0).reduce((q,o)=>q-o.v,0));if(!ow&&!oe)return '';const f=v=>num(r2(v)),net=r2(base+ow-oe);return `<button class="ar" data-a="gotab" data-go="adv"><span class="nm">${ow?`別人欠我 <span class="in">+${f(ow)}</span>`:''}${ow&&oe?'　':''}${oe?`我欠別人 <span class="out">−${f(oe)}</span>`:''}</span></button><button class="ar" data-a="gotab" data-go="adv"><span class="nm">含代墊後盈餘</span><span class="v ${net<0?'neg':''}">${f(net)}</span></button>`}
 function ovHtml(rows,tot){
   const f=v=>num(r2(v)),en=ym+'-31';
   const sec=(e,n)=>Math.abs(n)>0.004?`<span class="sec">盈餘 <b class="${e-n<0?'neg':''}">${f(e-n)}</b>　應有 <b>${f(n)}</b></span>`:'';
   return `<div class="card"><h2 class="h2s">所有帳戶合計${sortBtn('ov',rows.length)}</h2>`+Object.keys(tot).map(c=>{const t=tot[c],rs=rows.filter(x=>x.a.cur===c),ur=S.reserves.filter(v=>!v.acc&&rcur(v)===c),need=r2(rs.reduce((s,x)=>s+x.due+x.res,0)+ur.reduce((s,v)=>s+remaining(v,en),0));
-    return `<div class="ov"><div class="ovh"><span class="code">${c}</span><span class="sub">本月收入 <span class="in">+${f(t.mi)}</span>　支出（含刷卡） <span class="out">−${f(t.mo)}</span></span></div><div class="ar tot"><span class="nm">總計</span><span class="v">${f(t.end)}</span>${sec(t.end,need)}</div>`+(ur.length?`<div class="ucap">預留項目（沒有歸在任何帳戶）</div>`+ur.map(v=>`<button class="ar u" data-a="rsv" data-id="${v.id}"><span class="nm">${esc(v.name)}</span><span class="v">${f(remaining(v,en))}</span></button>`).join(''):'')+`<button class="link ulink" data-a="rsvnew" data-id="" data-c="${c}">＋ 總計預留項目</button>${ur.length?`　<button class="link ulink" data-a="rsvmove" data-id="" data-c="${c}">選擇移動</button>`:''}`+rs.map(x=>sortSec==='ov'?srtRow(esc(x.a.name),'ov',x.a.id):`<button class="ar" data-a="accd" data-id="${x.a.id}"><span class="nm">${esc(x.a.name)}</span><span class="v">${f(x.end)}</span>${sec(x.end,x.due+x.res)}</button>`).join('')+`</div>`}).join('<div style="height:12px"></div>')+`<button class="link" data-a="accs">管理帳戶</button></div>`}
+    return `<div class="ov"><div class="ovh"><span class="code">${c}</span><span class="sub">本月收入 <span class="in">+${f(t.mi)}</span>　支出（含刷卡） <span class="out">−${f(t.mo)}</span></span></div><div class="ar tot"><span class="nm">總計</span><span class="v">${f(t.end)}</span>${sec(t.end,need)}</div>${advLine(c,t.end-need)}`+(ur.length?`<div class="ucap">預留項目（沒有歸在任何帳戶）</div>`+ur.map(v=>`<button class="ar u" data-a="rsv" data-id="${v.id}"><span class="nm">${esc(v.name)}</span><span class="v">${f(remaining(v,en))}</span></button>`).join(''):'')+`<button class="link ulink" data-a="rsvnew" data-id="" data-c="${c}">＋ 總計預留項目</button>${ur.length?`　<button class="link ulink" data-a="rsvmove" data-id="" data-c="${c}">選擇移動</button>`:''}`+rs.map(x=>sortSec==='ov'?srtRow(esc(x.a.name),'ov',x.a.id):`<button class="ar" data-a="accd" data-id="${x.a.id}"><span class="nm">${esc(x.a.name)}</span><span class="v">${f(x.end)}</span>${sec(x.end,x.due+x.res)}</button>`).join('')+`</div>`}).join('<div style="height:12px"></div>')+`<button class="link" data-a="accs">管理帳戶</button></div>`}
 function nxtClose(c,k){let y=+k.slice(0,4),m=+k.slice(5,7)+1;if(m>12){m=1;y++}return cl(c,y,m)}
 let remindDone=false;
 function maybeRemind(){if(remindDone)return;remindDone=true;const t=today(),mo=t.slice(0,7);
@@ -985,6 +986,7 @@ document.addEventListener('click',e=>{
   else if(a==='spme'){splits.push({who:'我',amt:''});$('#split-wrap').innerHTML=splitHtml();fillBud()}
   else if(a==='dbtp')dbtPair(t.dataset.df,t.dataset.dc,t.dataset.c);
   else if(a==='dbtc')othClosed(id);
+  else if(a==='gotab'){tab=t.dataset.go;render();scrollTo(0,0)}
   else if(a==='offgo')offGo(t.dataset.df,t.dataset.dc,t.dataset.c,+t.dataset.amt);
   else if(a==='offdel'){if(t.dataset.armed){delRec(id);save();doneForm()}else{t.dataset.armed='1';t.textContent='再按一次確認刪除'}}
   else if(a==='dbrnew')dbrSheet(null,{df:t.dataset.df,dc:t.dataset.dc,amt:t.dataset.amt,cur:t.dataset.c});
