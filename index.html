@@ -710,14 +710,14 @@ function accDetail(id){const a=acc(id),st=ym+'-01',en=ym+'-31';curAcc=id;curDeta
   let open=a.init,mi=0,mo=0,mp=0;const rs=[];
   S.records.forEach(r0=>{const e=fx(r0,id);if(!e)return;const r={type:e.t,amt:e.v,date:r0.date,adv:ADV.includes(r0.type)};
     if(r.date<st)open+=sign(r)*r.amt;
-    else if(r.date<=en){rs.push(r0);if(r.type==='in')mi+=r.amt;else if(r.type==='pay')mp+=r.amt;else if(r.type==='xin'){if(r.adv)ma+=r.amt;else mx+=r.amt}else if(r.type==='xout'){if(r.adv)ma-=r.amt;else mx-=r.amt}else mo+=r.amt}});(accSort==='date'?(p,q)=>q.date.localeCompare(p.date)||q.id.localeCompare(p.id):(p,q)=>p.item.localeCompare(q.item,'zh-TW')||q.date.localeCompare(p.date));
+    else if(r.date<=en){rs.push(r0);if(r.type==='in')mi+=r.amt;else if(r.type==='pay')mp+=r.amt;else if(r.type==='xin'){if(r.adv)ma+=r.amt;else mx+=r.amt}else if(r.type==='xout'){if(r.adv)ma-=r.amt;else mx-=r.amt}else mo+=r.amt}});rs.sort(accSort==='date'?(p,q)=>q.date.localeCompare(p.date)||q.id.localeCompare(p.id):(p,q)=>q.id.localeCompare(p.id));
   openSheet(`<h3>${esc(a.name)}（${a.cur}）</h3><p class="sub">${ym.slice(0,4)} 年 ${+ym.slice(5)} 月</p>
   <div class="row"><span>期初</span><span class="amt">${num(r2(open))}</span></div>
   <div class="row"><span>本月收入</span><span class="amt in">+${num(r2(mi))}</span></div>
   <div class="row"><span>本月支出</span><span class="amt out">−${num(r2(mo))}</span></div>
   ${mp?`<div class="row"><span>繳信用卡費</span><span class="amt out">−${num(r2(mp))}</span></div>`:''}
   ${mx?`<div class="row"><span>轉帳淨額</span><span class="amt">${mx>0?'+':'−'}${num(Math.abs(r2(mx)))}</span></div>`:''}${ma?`<div class="row"><span>代墊淨額</span><span class="amt">${ma>0?'+':'−'}${num(Math.abs(r2(ma)))}</span></div>`:''}<div class="row"><b>期末</b><span class="amt">${num(r2(open+mi-mo-mp+mx+ma))}</span></div>${accSum(id,r2(open+mi-mo-mp+mx+ma))}
-  <div class="seg" style="margin-top:12px"><button data-o="date" aria-pressed="${accSort==='date'}">先依日期</button><button data-o="item" aria-pressed="${accSort==='item'}">先依項目</button></div>`
+  <div class="seg" style="margin-top:12px"><button data-o="date" aria-pressed="${accSort==='date'}">消費日期</button><button data-o="created" aria-pressed="${accSort==='created'}">建立日期</button></div>`
   +(rs.length?rs.map(r=>`<button class="row" data-a="edit" data-id="${r.id}"><div><b>${esc(r.item)}</b><small>${r.date}${bn(r)}</small></div>${(()=>{const e=fx(r,id);const up=e.t==='in'||e.t==='xin';return `<div class="amt ${up?'in':'out'}">${up?'+':'−'}${num(e.v)}</div>`})()}</button>`).join(''):`<p class="sub">這個月這個帳戶還沒有記錄。</p>`)
   +`<div class="acts"><button class="btn alt" data-a="close">關閉</button></div>`);
 }
