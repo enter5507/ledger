@@ -163,7 +163,7 @@ let ym=today().slice(0,7);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 let curDetail=null,retTo=null,splits=[],ppOn=false,sortSec='',tab='acc',cardK='';
 function doneForm(){const r=retTo;closeSheet();if(r)setTimeout(r,0)}
-function delRec(id){const r=S.records.find(x=>x.id===id);if(!r)return;S.records=r.og?S.records.filter(x=>x.og!==r.og):r.dg?S.records.filter(x=>x.dg!==r.dg):r.grp?S.records.filter(x=>x.grp!==r.grp):S.records.filter(x=>x.id!==id)}
+function delRec(id){const r=S.records.find(x=>x.id===id);if(!r)return;S.records=r.og?S.records.filter(x=>x.og!==r.og):r.dg?S.records.filter(x=>x.dg!==r.dg):r.grp?S.records.filter(x=>x.grp!==r.grp):S.records.filter(x=>x.id!==id);rsvClean()}
 const rcur=v=>v.cur||(acc(v.acc)||{}).cur||'TWD';
 const r2=n=>Math.round(n*100)/100;
 const num=n=>n.toLocaleString('zh-TW',{maximumFractionDigits:2});
@@ -177,7 +177,7 @@ const ukey=id=>'ledger-u-'+id,mkey=id=>'ledger-u-'+id+'-meta';
 const same=(a,b)=>!!a&&!!b&&new Date(a).getTime()===new Date(b).getTime();
 const isAuthErr=e=>!!e&&(e.status===401||/jwt|not authenticated/i.test(e.message||''));
 function readLS(k){try{const r=localStorage.getItem(k);return r?JSON.parse(r):null}catch(e){storeOK=false;return null}}
-function norm(){S.accounts=S.accounts||[];S.records=S.records||[];S.budgets=S.budgets||[];S.cards=S.cards||[];S.reserves=S.reserves||[];S.settled=S.settled||{};S.rates=S.rates||{};S.prepaid=S.prepaid||[];S.advOrder=S.advOrder||[]}
+function norm(){S.accounts=S.accounts||[];S.records=S.records||[];S.budgets=S.budgets||[];S.cards=S.cards||[];S.reserves=S.reserves||[];S.settled=S.settled||{};S.rates=S.rates||{};S.prepaid=S.prepaid||[];S.loans=S.loans||[];S.advOrder=S.advOrder||[]}
 const meta=()=>(user&&readLS(mkey(user.id)))||{ts:null,dirty:false};
 function setMeta(m){try{localStorage.setItem(mkey(user.id),JSON.stringify(m))}catch(e){}}
 const hasData=d=>!!d&&((d.accounts||[]).length>0||(d.records||[]).length>0);
@@ -393,7 +393,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target&&e.target.i
 /* ===== 雲端區塊結束 ===== */
 const acc=id=>S.accounts.find(a=>a.id===id);
 const sign=r=>(r.type==='in'||r.type==='xin')?1:-1;
-let adjSign=1,perInit=0;
+let adjSign=1,perInit=0,lastRecId='',wasNew=false;
 const prevYM=y=>{let [a,b]=y.split('-').map(Number);b--;if(!b){b=12;a--}return `${a}-${pad(b)}`};
 const baseFor=(b,y)=>{const k=Object.keys(b.base).filter(x=>x<=y).sort().pop();return k?b.base[k]:0};
 function bstat(b,y){
@@ -422,7 +422,7 @@ function render(){
       else if(r.date<=en){if(r.type==='in')mi+=r.amt;else if(r.type==='pay')mp+=r.amt;else if(r.type==='xin')mx+=r.amt;else if(r.type==='xout')mx-=r.amt;else mo+=r.amt}});
     open=r2(open);const end=r2(open+mi-mo-mp+mx);
     const t=tot[a.cur]=tot[a.cur]||{end:0,mi:0,mo:0};t.end+=end;t.mi+=mi;t.mo+=mo;
-    const due=r2(S.cards.filter(c=>c.acc===a.id).reduce((s,c)=>s+Math.max(0,cinfo(c).out),0));const res=resAt(a.id,en);return {a,open,end,due,res};
+    const due=r2(S.cards.filter(c=>c.acc===a.id).reduce((s,c)=>s+Math.max(0,cinfo(c).out),0)+lnDue(a.id));const res=resAt(a.id,en);return {a,open,end,due,res};
   });
   S.records.forEach(r=>{if(r.card&&r.type==='out'&&r.date>=st&&r.date<=en){const cc=(S.cards.find(c=>c.id===r.card)||{}).cur||'TWD';if(tot[cc])tot[cc].mo=r2(tot[cc].mo+r.amt)}});
   S.records.forEach(r=>{if(r.type==='advi'&&r.bud&&r.date>=st&&r.date<=en&&tot[r.cur])tot[r.cur].mo=r2(tot[r.cur].mo+r.amt)});
@@ -431,7 +431,7 @@ function render(){
   h+=`<div class="card"><h2>各帳戶剩餘</h2>`+rows.map(x=>`<button class="row" data-a="accd" data-id="${x.a.id}"><div><b>${esc(x.a.name)}</b><small>期初 ${money(x.open,x.a.cur)}${x.due||x.res?`　應有 ${num(r2(x.due+x.res))}　盈餘 ${num(r2(x.end-x.due-x.res))}`:''}</small></div><div class="amt">${money(x.end,x.a.cur)}</div></button>`).join('')+`<button class="link" data-a="accs">管理帳戶</button></div>`;
   h=ovHtml(rows,tot);const H={acc:h,card:'',adv:'',rec:''};h='';
   h+=`<div class="card"><h2 class="h2s">信用卡${sortBtn('card',S.cards.length)}</h2>`+(S.cards.length?S.cards.map(c=>{const i=cinfo(c),d=c.pay?nd(c.pay):null,k=cl(c,+y,+m),cs=cstm(c,k);if(sortSec==='card')return srtRow(esc(c.name),'card',c.id);return `<button class="row" data-a="card" data-id="${c.id}" data-st="${k}"><div><b>${esc(c.name)}</b><small>${+m} 月帳單 ${md(ad(prevClose(c,k)))}～${md(k)}　未繳總計 ${num(i.out)}${d!==null&&ym===today().slice(0,7)?`　<span class="${d<=3?'out':''}">${d===0?'今天繳費':d+' 天後繳費'}</span>`:''}</small></div><div class="amt">${num(cs)} <small style="display:inline">${c.cur||'TWD'}</small></div></button>`}).join(''):`<p class="sub" style="margin:0 0 8px">還沒有信用卡。刷卡不會馬上扣帳戶，繳款時才扣。</p>`)+`<button class="link" data-a="cnew">新增信用卡</button></div>`;
-  H.card=h;h='';H.adv=advTabHtml();
+  h+=loanHtml();H.card=h;h='';H.adv=advTabHtml();
   const act=S.budgets.filter(b=>b.start<=ym);
   h+=`<div class="card"><h2 class="h2s">預算剩餘${sortBtn('bud',act.length)}</h2>`+(act.length?act.map(b=>{const s=bstat(b,ym);if(sortSec==='bud')return srtRow(esc(b.name),'bud',b.id);return `<button class="row" data-a="bud" data-id="${b.id}"><div><b>${esc(b.name)}</b><small>本月 ${num(r2(s.base+s.adj+s.carry))}${s.carry?`（含上月超支 ${num(-s.carry)}）`:''}　已花 ${num(s.spent)}</small></div><div class="amt ${s.left<0?'out':''}">${num(s.left)}</div></button>`}).join(''):`<p class="sub" style="margin:0 0 8px">還沒有預算，例如「餐費 3000」。</p>`)+`<button class="link" data-a="bnew">新增預算</button>　<button class="link" data-a="msettle">月底結算</button></div>`;
   if(S.prepaid.length)h+=`<div class="card"><h2>預付款</h2>`+S.prepaid.map(p=>`<button class="row" data-a="pp" data-id="${p.id}"><div><b>${esc(p.name)}</b><small>原付 ${money(p.amt,p.cur)}　已使用 ${money(ppUsed(p),p.cur)}</small></div><div class="amt">${money(ppLeft(p),p.cur)}</div></button>`).join('')+`</div>`;
@@ -489,7 +489,7 @@ function grpRow(r){const gr=S.records.filter(x=>x.grp===r.grp),own=gr.find(x=>x.
   return `<div class="sw"><button class="del" data-a="swdel" data-id="${anchor.id}">刪除</button><div class="card" style="padding:0 16px"><button class="row" data-a="edit" data-id="${anchor.id}"><div><b>${esc(r.gi||anchor.item)}</b><small>${a?esc(a.name):cd?'信用卡 '+esc(cd.name):'已刪除的帳戶'}${own?bn(own):''}<br>${parts}</small></div><div class="amt ${own?'out':'advo'}">−${num(tot)} <small style="display:inline">${cu}</small></div></button></div></div>`}
 function saveRec(id,t){
   if(othMode())return saveOth(id,t);
-  const dgOld=(id&&(S.records.find(x=>x.id===id)||{}).dg)||null;if(dgOld)id='';
+  lastRecId='';const dgOld=(id&&(S.records.find(x=>x.id===id)||{}).dg)||null;if(dgOld)id='';
   const amt=r2(parseFloat($('#f-amt').value.replace(/,/g,''))),item=$('#f-item').value.trim(),accId=$('#f-acc').value,date=$('#f-date').value||today(),bud=kind==='out'&&$('#f-bud')?$('#f-bud').value:'',isCard=S.cards.some(c=>c.id===accId),per=isCard&&$('#f-per')?+$('#f-per').value:0,rate=bud&&curOf(accId)!=='TWD'&&$('#f-rate')?Math.round(parseFloat($('#f-rate').value)*1e6)/1e6:0;
   const e=!(amt>0)?'請輸入大於 0 的金額。':!item?'請輸入項目。':!accId?'請選擇帳戶。':'';
   if(e){$('#err').textContent=e;return}
@@ -513,7 +513,7 @@ function saveRec(id,t){
     let rec;
     if(id){rec=S.records.find(x=>x.id===id);Object.assign(rec,{type:kind,amt,item,acc:isCard?'':accId,card:isCard?accId:'',date,bud,per,rsv:curRsv,rate})}
     else{rec={id:uid(),type:kind,amt,item,acc:isCard?'':accId,card:isCard?accId:'',date,bud,per,rsv:curRsv,rate};S.records.push(rec)}
-    ppApply(rec,ppFlag,item,amt,curOf(accId),date);
+    ppApply(rec,ppFlag,item,amt,curOf(accId),date);lastRecId=rec.id;wasNew=!id;
   }else{
     const g=old&&old.grp?old.grp:uid(),ob=old&&old.grp?S.records.find(x=>x.grp===old.grp&&x.type==='out'):old,ownId=ob?ob.id:null;
     S.records=S.records.filter(x=>x.grp!==g||x.id===ownId);
@@ -528,7 +528,7 @@ function saveRec(id,t){
       sp.forEach(x=>S.records.push({id:uid(),type:'advo',amt:x.amt,who:x.who,cur:cu,item:`代墊給 ${x.who}：${item}`,note:item,...base,bud:'',rate:0,grp:g,gi:item}));
     }
   }
-  if(rate>0)S.rates[curOf(accId)]=rate;save();ym=date.slice(0,7);doneForm();
+  if(rate>0)S.rates[curOf(accId)]=rate;save();ym=date.slice(0,7);if(kind==='in'&&lastRecId){if(wasNew&&!isCard&&S.reserves.some(v=>v.acc===accId)){rsvAskSheet(lastRecId);return}rsvSyncSrc(lastRecId);save()}doneForm();
 }
 
 function accSheet(){
@@ -711,7 +711,7 @@ function accDetail(id){const a=acc(id),st=ym+'-01',en=ym+'-31';curAcc=id;curDeta
   S.records.forEach(r0=>{const e=fx(r0,id);if(!e)return;const r={type:e.t,amt:e.v,date:r0.date,adv:ADV.includes(r0.type)};
     if(r.date<st)open+=sign(r)*r.amt;
     else if(r.date<=en){rs.push(r0);if(r.type==='in')mi+=r.amt;else if(r.type==='pay')mp+=r.amt;else if(r.type==='xin'){if(r.adv)ma+=r.amt;else mx+=r.amt}else if(r.type==='xout'){if(r.adv)ma-=r.amt;else mx-=r.amt}else mo+=r.amt}});rs.sort(accSort==='date'?(p,q)=>q.date.localeCompare(p.date)||q.id.localeCompare(p.id):(p,q)=>q.id.localeCompare(p.id));
-  openSheet(`<h3>${esc(a.name)}（${a.cur}）</h3><p class="sub">${ym.slice(0,4)} 年 ${+ym.slice(5)} 月</p>
+  openSheet(`<h3>${esc(a.name)}（${a.cur}）</h3><div style="display:flex;align-items:center;justify-content:space-between;margin:4px 0 8px"><button class="btn alt" style="padding:6px 14px" data-a="accm" data-id="${id}" data-d="-1">‹ 上個月</button><span class="sub" style="margin:0">${ym.slice(0,4)} 年 ${+ym.slice(5)} 月</span><button class="btn alt" style="padding:6px 14px" data-a="accm" data-id="${id}" data-d="1">下個月 ›</button></div>
   <div class="row"><span>期初</span><span class="amt">${num(r2(open))}</span></div>
   <div class="row"><span>本月收入</span><span class="amt in">+${num(r2(mi))}</span></div>
   <div class="row"><span>本月支出</span><span class="amt out">−${num(r2(mo))}</span></div>
@@ -727,8 +727,46 @@ function pastGuard(t,date){if(!t||date.slice(0,7)>=today().slice(0,7)||t.dataset
 const nextYM=y=>{let [a,b]=y.split('-').map(Number);b++;if(b>12){b=1;a++}return `${a}-${pad(b)}`};
 const remaining=(v,asOf)=>r2(v.log.filter(l=>l.date<=asOf).reduce((s,l)=>s+l.d,0)-S.records.filter(r=>r.rsv===v.id&&r.date<=asOf).reduce((s,r)=>s+r.amt,0));
 const resAt=(accId,asOf)=>r2(S.reserves.filter(v=>v.acc===accId).reduce((s,v)=>s+remaining(v,asOf),0));
-function accSum(id,end){const en=ym+'-31',rv=S.reserves.filter(v=>v.acc===id),res=resAt(id,en),due=r2(S.cards.filter(c=>c.acc===id).reduce((s,c)=>s+Math.max(0,cinfo(c).out),0)),sp=r2(end-res-due);
-  return `<div class="row"><span>預留項目合計</span><span class="amt">${num(res)}</span></div>${due?`<div class="row"><span>待扣信用卡費</span><span class="amt">${num(due)}</span></div>`:''}<div class="row"><span>應有金額</span><span class="amt">${num(r2(res+due))}</span></div><div class="row"><b>盈餘</b><span class="amt ${sp<0?'out':''}">${num(sp)}</span></div><h3 style="margin-top:16px">預留項目</h3>`+(rv.length?rv.map(v=>{const m=remaining(v,en);return `<button class="row" data-a="rsv" data-id="${v.id}"><div><b>${esc(v.name)}</b><small>${m>0?'預留中':'已用完或已釋出'}</small></div><div class="amt">${num(m)}</div></button>`}).join(''):`<p class="sub">還沒有預留項目。例如「房租預留 15000」。</p>`)+`<button class="link" data-a="rsvnew" data-id="${id}">新增預留項目</button>${rv.length?`　<button class="link" data-a="rsvmove" data-id="${id}">選擇移動</button>`:''}`}
+const lcur=l=>(acc(l.acc)||{}).cur||l.cur||'TWD';
+const lmDue=(l,M)=>cl({close:l.day},+M.slice(0,4),+M.slice(5,7));
+const lPaid=(l,M)=>S.records.some(r=>r.type==='pay'&&r.loan===l.id&&r.lm===M);
+function lUnpaid(l){const t=today().slice(0,7),o=[];let M=l.from||t;while(M<=t){if(!lPaid(l,M))o.push(M);M=nextYM(M)}return o}
+const lnDue=id=>r2(S.loans.filter(l=>l.acc===id).reduce((s,l)=>s+lUnpaid(l).length*l.amt,0));
+function rsvClean(){S.reserves.forEach(v=>{v.log=v.log.filter(l=>!l.src||S.records.some(x=>x.id===l.src))})}
+function rsvSyncSrc(rid){const r=S.records.find(x=>x.id===rid);
+  S.reserves.forEach(v=>{v.log=v.log.filter(l=>{if(l.src!==rid)return true;
+    const aid=r?(r.type==='in'?r.acc:r.type==='xfer'?r.to:null):null;if(!r||aid!==v.acc)return false;
+    const full=r.type==='in'?r.amt:r.amt2;if(l.full!==full){l.d=l.d===l.full?full:Math.min(l.d,full);l.full=full}l.date=r.date;return true})})}
+function rsvAskSheet(rid){const r=S.records.find(x=>x.id===rid),aid=r.type==='in'?r.acc:r.to,amt=r.type==='in'?r.amt:r.amt2,vs=S.reserves.filter(v=>v.acc===aid);
+  openSheet(`<h3>要加入預留項目嗎？</h3><p class="sub">${esc(r.item||'')}　${num(amt)}</p><label for="ra-v">預留項目</label><select id="ra-v">${vs.map(v=>`<option value="${v.id}">${esc(v.name)}</option>`).join('')}</select><label for="ra-amt">加入金額</label><input class="money" id="ra-amt" inputmode="decimal" value="${amt}"><div class="err" id="err"></div><div class="acts"><button class="btn alt" data-a="rsvask0">不加入</button><button class="btn" data-a="rsvask" data-id="${rid}">加入</button></div>`,true)}
+function loanHtml(){return `<div class="card"><h2 class="h2s">待扣貸款費用</h2>`+(S.loans.length?S.loans.map(l=>{const u=lUnpaid(l);return `<button class="row" data-a="loan" data-id="${l.id}"><div><b>${esc(l.name)}</b><small>每月 ${l.day} 日扣款${acc(l.acc)?'　'+esc(acc(l.acc).name):''}　<span class="${u.length?'out':''}">${u.length?'未繳 '+u.length+' 期':'本月已繳'}</span></small></div><div class="amt">${num(l.amt)} <small style="display:inline">${lcur(l)}</small></div></button>`}).join(''):`<p class="sub" style="margin:0 0 8px">還沒有貸款。每月固定日期扣款的貸款可以記在這裡，到期沒繳會提醒。</p>`)+`<button class="link" data-a="lnew">新增貸款</button></div>`}
+function loanSheet(id){const l=S.loans.find(x=>x.id===id);if(!l){closeSheet();return}curDetail=()=>loanSheet(id);
+  const cu=lcur(l),a=acc(l.acc),u=lUnpaid(l),hs=S.records.filter(r=>r.loan===id).sort((p,q)=>q.date.localeCompare(p.date)||q.id.localeCompare(p.id));
+  openSheet(`<h3>${esc(l.name)}</h3><p class="sub">每月 ${l.day} 日扣款，預設金額 ${num(l.amt)} ${cu}。扣款帳戶：${a?esc(a.name):'未綁定（繳款時再選）'}</p><h3 style="margin-top:14px">未繳</h3>`+(u.length?u.map(M=>`<div class="row"><div><b>${M.slice(0,4)} 年 ${+M.slice(5)} 月</b><small>應繳日 ${lmDue(l,M)}</small></div><button class="btn" style="padding:8px 14px" data-a="lpay" data-id="${id}" data-m="${M}">去繳款</button></div>`).join(''):`<p class="sub">目前沒有未繳的月份。</p>`)+`<h3 style="margin-top:14px">繳款記錄</h3>`+(hs.length?hs.map(r=>`<button class="row" data-a="edit" data-id="${r.id}"><div><b>${r.lm?r.lm.slice(0,4)+' 年 '+(+r.lm.slice(5))+' 月':'繳款'}</b><small>${r.date}　${esc((acc(r.acc)||{}).name||'')}</small></div><div class="amt out">−${num(r.amt)}</div></button>`).join(''):`<p class="sub">還沒有繳款記錄。</p>`)+`<div class="acts"><button class="btn alt" data-a="close">關閉</button><button class="btn alt" data-a="ledit" data-id="${id}">設定</button></div>`)}
+function loanForm(id){const l=id?S.loans.find(x=>x.id===id):{name:'',cur:'TWD',day:'',amt:'',acc:'',from:today().slice(0,7)},cu=id?lcur(l):'TWD';
+  openSheet(`<h3>${id?'貸款設定':'新增貸款'}</h3><label for="l-name">貸款名稱</label><input id="l-name" value="${esc(l.name)}" placeholder="例如：房貸"><label for="l-cur">幣別</label><select id="l-cur" ${id?'disabled':''}>${CURS.map(x=>`<option ${x===cu?'selected':''}>${x}</option>`).join('')}</select><label for="l-day">每月扣款日（幾號）</label><input id="l-day" type="number" min="1" max="31" inputmode="numeric" value="${l.day}"><label for="l-amt">預設每月金額（繳款時可以改）</label><input class="money" id="l-amt" inputmode="decimal" value="${l.amt}"><label for="l-from">從哪個月開始提醒</label><input id="l-from" type="month" value="${l.from||today().slice(0,7)}"><label for="l-acc">扣款帳戶（選填）</label><select id="l-acc"><option value="">不綁定</option>${S.accounts.filter(a=>!a.hidden||a.id===l.acc).map(a=>`<option value="${a.id}" ${a.id===l.acc?'selected':''}>${esc(a.name)}（${a.cur}）</option>`).join('')}</select><div class="err" id="err"></div><div class="acts"><button class="btn alt" data-a="${id?'loan':'close'}" data-id="${id||''}">取消</button>${id?`<button class="btn danger" data-a="ldel" data-id="${id}">刪除</button>`:''}<button class="btn" data-a="lsave" data-id="${id||''}">儲存</button></div>`)}
+function lSave(id){const name=$('#l-name').value.trim(),day=Math.round(+$('#l-day').value),amt=r2(parseFloat($('#l-amt').value.replace(/,/g,''))),from=$('#l-from').value,accId=$('#l-acc').value,cur=id?lcur(S.loans.find(x=>x.id===id)):$('#l-cur').value;
+  if(!name){$('#err').textContent='請輸入貸款名稱。';return}
+  if(!(day>=1&&day<=31)){$('#err').textContent='扣款日請輸入 1 到 31。';return}
+  if(!(amt>0)){$('#err').textContent='請輸入大於 0 的每月金額。';return}
+  if(!from){$('#err').textContent='請選擇從哪個月開始。';return}
+  if(accId&&(acc(accId)||{}).cur!==cur){$('#err').textContent='扣款帳戶的幣別要和貸款幣別一致。';return}
+  if(S.loans.some(x=>x.name===name&&x.id!==id)){$('#err').textContent='已經有同名的貸款。';return}
+  if(id)Object.assign(S.loans.find(x=>x.id===id),{name,day,amt,from,acc:accId});else S.loans.push({id:uid(),name,cur,day,amt,from,acc:accId});
+  save();id?loanSheet(id):closeSheet()}
+function loanPaySheet(lid,M,rid){const l=S.loans.find(x=>x.id===lid),r=rid?S.records.find(x=>x.id===rid):null,cu=lcur(l),list=S.accounts.filter(a=>a.cur===cu&&(!a.hidden||(r&&a.id===r.acc)));
+  if(!list.length){openSheet(`<h3>繳款</h3><p>繳款需要一個同幣別（${cu}）的帳戶，請先建立。</p><div class="acts"><button class="btn" data-a="close">關閉</button></div>`);return}
+  const sel=r?r.acc:(list.some(a=>a.id===l.acc)?l.acc:list[0].id),amt=r?r.amt:l.amt,mm=r?(r.lm||r.date.slice(0,7)):(M||today().slice(0,7));
+  openSheet(`<h3>${r?'修改繳款':'繳款'}：${esc(l.name)}</h3><label for="lp-amt">繳款金額（這個月可以和預設不同）</label><input class="money" id="lp-amt" inputmode="decimal" value="${amt}"><label for="lp-m">這是哪個月的費用</label><input id="lp-m" type="month" value="${mm}"><label for="lp-acc">從哪個帳戶扣</label><select id="lp-acc">${list.map(a=>`<option value="${a.id}" ${a.id===sel?'selected':''}>${esc(a.name)}</option>`).join('')}</select><label for="lp-date">日期</label><input type="date" id="lp-date" value="${r?r.date:today()}"><div class="err" id="err"></div><div class="acts"><button class="btn alt" data-a="loan" data-id="${lid}">取消</button>${r?`<button class="btn danger" data-a="lpdel" data-id="${r.id}" data-lid="${lid}">刪除</button>`:''}<button class="btn" data-a="lpsave" data-id="${lid}" data-rid="${rid||''}">儲存</button></div>`)}
+function lpSave(lid,rid,t){const l=S.loans.find(x=>x.id===lid),amt=r2(parseFloat($('#lp-amt').value.replace(/,/g,''))),lm=$('#lp-m').value,accId=$('#lp-acc').value,date=$('#lp-date').value||today();
+  if(!(amt>0)){$('#err').textContent='請輸入大於 0 的金額。';return}
+  if(!lm){$('#err').textContent='請選擇是哪個月的費用。';return}
+  const od=rid?S.records.find(x=>x.id===rid).date:date;if(pastGuard(t,od<date?od:date))return;
+  const o={type:'pay',amt,item:'繳貸款：'+l.name,acc:accId,card:'',loan:lid,lm,date,bud:''};
+  if(rid)Object.assign(S.records.find(x=>x.id===rid),o);else S.records.push({id:uid(),...o});
+  save();loanSheet(lid)}
+function accSum(id,end){const en=ym+'-31',rv=S.reserves.filter(v=>v.acc===id),res=resAt(id,en),due=r2(S.cards.filter(c=>c.acc===id).reduce((s,c)=>s+Math.max(0,cinfo(c).out),0)),ld=lnDue(id),sp=r2(end-res-due-ld);
+  return `<div class="row"><span>預留項目合計</span><span class="amt">${num(res)}</span></div>${due?`<div class="row"><span>待扣信用卡費</span><span class="amt">${num(due)}</span></div>`:''}${ld?`<div class="row"><span>待扣貸款費用</span><span class="amt">${num(ld)}</span></div>`:''}<div class="row"><span>應有金額</span><span class="amt">${num(r2(res+due+ld))}</span></div><div class="row"><b>盈餘</b><span class="amt ${sp<0?'out':''}">${num(sp)}</span></div><h3 style="margin-top:16px">預留項目</h3>`+(rv.length?rv.map(v=>{const m=remaining(v,en);return `<button class="row" data-a="rsv" data-id="${v.id}"><div><b>${esc(v.name)}</b><small>${m>0?'預留中':'已用完或已釋出'}</small></div><div class="amt">${num(m)}</div></button>`}).join(''):`<p class="sub">還沒有預留項目。例如「房租預留 15000」。</p>`)+`<button class="link" data-a="rsvnew" data-id="${id}">新增預留項目</button>${rv.length?`　<button class="link" data-a="rsvmove" data-id="${id}">選擇移動</button>`:''}`}
 function rsvMoveSheet(id,cur){const a=id?acc(id):null,c=a?a.cur:cur,vs=S.reserves.filter(v=>(id?v.acc===id:(!v.acc&&rcur(v)===c))&&remaining(v,'9999-12-31')>0),back=`<div class="acts"><button class="btn alt" data-a="${id?'accd':'close'}" data-id="${id}">返回</button></div>`;
   const items=S.accounts.filter(x=>x.id!==id&&x.cur===c&&!x.hidden).map(x=>({v:x.id,name:x.name,cur:x.cur})).concat(id?[{v:'__total',name:'總計（不屬於任何帳戶）',cur:c,grp:'或'}]:[]);
   if(!vs.length){openSheet(`<h3>移動預留項目</h3><p class="sub">目前沒有「預留中」的項目可以移動。</p>${back}`);return}
@@ -793,7 +831,7 @@ const fx=(r,id)=>{
   return {t:r.type,v:r.amt};
 };
 function editRec(id){const r=S.records.find(x=>x.id===id);if(!r)return;if(r.og)return offSheet(id);
-  if(r.type==='pay')paySheet(r.card,id);else if(r.type==='ovp')ovpSheet(r.card,id);else if(r.type==='ovo')ovoSheet(r.card,id);else if(r.type==='ppu')ppUseSheet(r.pp,id);else if(r.type==='xfer')xferSheet(id);else if(r.type==='dbr')dbrSheet(id);else if(r.dg||r.grp)recSheet(id);else if(ADV.includes(r.type))advSheet(r.type,id);else recSheet(id)}
+  if(r.type==='pay'&&r.loan)loanPaySheet(r.loan,'',id);else if(r.type==='pay')paySheet(r.card,id);else if(r.type==='ovp')ovpSheet(r.card,id);else if(r.type==='ovo')ovoSheet(r.card,id);else if(r.type==='ppu')ppUseSheet(r.pp,id);else if(r.type==='xfer')xferSheet(id);else if(r.type==='dbr')dbrSheet(id);else if(r.dg||r.grp)recSheet(id);else if(ADV.includes(r.type))advSheet(r.type,id);else recSheet(id)}
 let xv2='';
 function xferSheet(id,pre){const r=id?S.records.find(x=>x.id===id):null,v=pre||(r?{from:r.acc,to:r.to,amt:r.amt,amt2:r.amt2,date:r.date,note:r.note||''}:{from:'',to:'',amt:'',amt2:'',date:today(),note:''});
   const L=S.accounts.filter(a=>!a.hidden||a.id===v.from||a.id===v.to);
@@ -817,9 +855,9 @@ function xSave(id,t){const from=$('#x-from').value,to=$('#x-to').value,amt=r2(pa
   let amt2=amt;if(f.cur!==t2.cur){amt2=r2(parseFloat($('#x-amt2').value.replace(/,/g,'')));if(!(amt2>0)){$('#err').textContent='請輸入收到的實際金額。';return}}
   const od=id?S.records.find(x=>x.id===id).date:date;if(pastGuard(t,od<date?od:date))return;
   const o={type:'xfer',acc:from,to,amt,amt2,date,item:f.cur===t2.cur?'轉帳':'換匯',note,bud:'',cur:f.cur};
-  if(id)Object.assign(S.records.find(x=>x.id===id),o);else S.records.push({id:uid(),...o});
+  let xid=id;if(id)Object.assign(S.records.find(x=>x.id===id),o);else{xid=uid();S.records.push({id:xid,...o})}
   if(f.cur==='TWD'&&t2.cur!=='TWD')S.rates[t2.cur]=Math.round(amt/amt2*1e6)/1e6;else if(t2.cur==='TWD'&&f.cur!=='TWD')S.rates[f.cur]=Math.round(amt2/amt*1e6)/1e6;
-  save();doneForm()}
+  save();if(!id&&S.reserves.some(v=>v.acc===to)){rsvAskSheet(xid);return}if(id){rsvSyncSrc(xid);save()}doneForm()}
 function saveOth(id,t){
   const amt=r2(parseFloat($('#f-amt').value.replace(/,/g,''))),item=$('#f-item').value.trim(),date=$('#f-date').value||today(),P=payer.trim(),cur=$('#f-cur').value;
   let sp=splits.map(x=>({who:String(x.who||'').trim(),a:parseFloat(String(x.amt).replace(/,/g,''))})).filter(x=>x.who||x.a>0);
@@ -939,10 +977,11 @@ function ovHtml(rows,tot){
     return `<div class="ov"><div class="ovh"><span class="code">${c}</span><span class="sub">本月收入 <span class="in">+${f(t.mi)}</span>　支出（含刷卡） <span class="out">−${f(t.mo)}</span></span></div><div class="ar tot"><span class="nm">總計</span><span class="v">${f(t.end)}</span>${sec(t.end,need)}</div>${advLine(c,t.end-need)}`+(ur.length?`<div class="ucap">預留項目（沒有歸在任何帳戶）</div>`+ur.map(v=>`<button class="ar u" data-a="rsv" data-id="${v.id}"><span class="nm">${esc(v.name)}</span><span class="v">${f(remaining(v,en))}</span></button>`).join(''):'')+`<button class="link ulink" data-a="rsvnew" data-id="" data-c="${c}">＋ 總計預留項目</button>${ur.length?`　<button class="link ulink" data-a="rsvmove" data-id="" data-c="${c}">選擇移動</button>`:''}`+rs.map(x=>sortSec==='ov'?srtRow(esc(x.a.name),'ov',x.a.id):`<button class="ar" data-a="accd" data-id="${x.a.id}"><span class="nm">${esc(x.a.name)}</span><span class="v">${f(x.end)}</span>${sec(x.end,x.due+x.res)}</button>`).join('')+`</div>`}).join('<div style="height:12px"></div>')+`<button class="link" data-a="accs">管理帳戶</button></div>`}
 function nxtClose(c,k){let y=+k.slice(0,4),m=+k.slice(5,7)+1;if(m>12){m=1;y++}return cl(c,y,m)}
 let remindDone=false;
-function maybeRemind(){if(remindDone)return;remindDone=true;const t=today(),mo=t.slice(0,7);
-  const due=S.cards.filter(c=>c.pay&&cl({close:c.pay},+t.slice(0,4),+t.slice(5,7))===t&&!S.records.some(r=>r.type==='pay'&&r.card===c.id&&r.date.slice(0,7)===mo)&&cinfo(c).out>0);
-  if(!due.length)return;
-  openSheet(`<h3>今天是繳費日</h3><p class="sub">這個月還沒有繳款記錄。</p>`+due.map(c=>`<div class="row"><div><b>${esc(c.name)}</b><small>未繳總計 ${num(cinfo(c).out)} ${c.cur||'TWD'}</small></div><button class="btn" style="padding:8px 14px" data-a="pay" data-id="${c.id}">去繳款</button></div>`).join('')+`<div class="acts"><button class="btn alt" data-a="close">稍後再說</button></div>`)}
+function maybeRemind(){if(remindDone)return;remindDone=true;const t=today(),mo=t.slice(0,7);if(S.rmd===t)return;
+  const due=S.cards.filter(c=>c.pay&&cl({close:c.pay},+t.slice(0,4),+t.slice(5,7))<=t&&!S.records.some(r=>r.type==='pay'&&r.card===c.id&&r.date.slice(0,7)===mo)&&cinfo(c).out>0),ld=[];
+  S.loans.forEach(l=>lUnpaid(l).forEach(M=>{if(lmDue(l,M)<=t)ld.push({l,M})}));
+  if(!due.length&&!ld.length)return;
+  openSheet(`<h3>繳費提醒</h3><p class="sub">以下已經到繳費日，還沒有繳款記錄。</p>`+due.map(c=>`<div class="row"><div><b>${esc(c.name)}</b><small>未繳總計 ${num(cinfo(c).out)} ${c.cur||'TWD'}</small></div><button class="btn" style="padding:8px 14px" data-a="pay" data-id="${c.id}">去繳款</button></div>`).join('')+ld.map(x=>`<div class="row"><div><b>${esc(x.l.name)}</b><small>${x.M.slice(0,4)} 年 ${+x.M.slice(5)} 月　${num(x.l.amt)} ${lcur(x.l)}</small></div><button class="btn" style="padding:8px 14px" data-a="lpay" data-id="${x.l.id}" data-m="${x.M}">去繳款</button></div>`).join('')+`<div class="acts"><button class="btn alt" data-a="rmlater">稍後再說</button></div>`)}
 function spendHtml(b){const rs=S.records.filter(r=>(r.type==='out'||r.type==='advi'||r.type==='ppu')&&r.bud===b.id&&r.date.slice(0,7)===ym).sort((p,q)=>q.date.localeCompare(p.date));
   return `<h3 style="margin-top:14px">本月花費明細</h3>`+(rs.length?rs.map(r=>{const a=acc(r.acc),cd=S.cards.find(c=>c.id===r.card),cu=a?a.cur:cd?(cd.cur||'TWD'):(r.cur||'TWD');return `<button class="row" data-a="edit" data-id="${r.id}"><div><b>${esc(r.item)}</b><small>${r.date}　${a?esc(a.name):cd?'信用卡 '+esc(cd.name):r.type==='advi'?'他人代墊':r.type==='ppu'?'預付款使用':''}</small></div><div class="amt out">−${num(r.amt)} <small style="display:inline">${cu}</small>${cu!=='TWD'&&r.rate?`<small>≈ ${num(r2(r.amt*r.rate))} TWD</small>`:''}</div></button>`}).join(''):`<p class="sub">這個月還沒有花費。</p>`)+`<div class="row"><b>本月花費合計</b><span class="amt out">${num(r2(rs.reduce((s,r)=>s+r.amt*(r.rate||1),0)))} TWD</span></div>`}
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;tab=b.dataset.tab;render();scrollTo(0,0)});
@@ -1002,7 +1041,7 @@ document.addEventListener('click',e=>{
     else{t.dataset.armed='1';t.textContent='再按一次確認刪除'}}
   else if(a==='xnew')xferSheet();
   else if(a==='xsave')xSave(id,t);
-  else if(a==='xdel'){if(t.dataset.armed){S.records=S.records.filter(r=>r.id!==id);save();doneForm()}else{t.dataset.armed='1';t.textContent='再按一次確認刪除'}}
+  else if(a==='xdel'){if(t.dataset.armed){S.records=S.records.filter(r=>r.id!==id);rsvClean();save();doneForm()}else{t.dataset.armed='1';t.textContent='再按一次確認刪除'}}
   else if(a==='anew')advSheet('advi');
   else if(a==='advsave')advSave(t.dataset.t,id,t);
   else if(a==='advdel'){if(t.dataset.armed){S.records=S.records.filter(r=>r.id!==id);save();doneForm()}else{t.dataset.armed='1';t.textContent='再按一次確認刪除'}}
@@ -1028,6 +1067,14 @@ document.addEventListener('click',e=>{
   else if(a==='settleskip'){settleSkip=true;closeSheet();maybeRemind()}
   else if(a==='settledo')settleDo(id);
   else if(a==='accd')accDetail(id);
+  else if(a==='lnew')loanForm();else if(a==='ledit')loanForm(id);else if(a==='lsave')lSave(id);else if(a==='loan')loanSheet(id);
+  else if(a==='lpay')loanPaySheet(id,t.dataset.m);else if(a==='lpsave')lpSave(id,t.dataset.rid,t);
+  else if(a==='lpdel'){if(t.dataset.armed){S.records=S.records.filter(r=>r.id!==id);save();loanSheet(t.dataset.lid)}else{t.dataset.armed='1';t.textContent='再按一次確認刪除'}}
+  else if(a==='ldel'){if(t.dataset.armed){S.records=S.records.filter(r=>r.loan!==id);S.loans=S.loans.filter(l=>l.id!==id);save();closeSheet()}else{t.dataset.armed='1';t.textContent='連同繳款記錄一起刪除，再按一次'}}
+  else if(a==='rmlater'){S.rmd=today();save();closeSheet()}
+  else if(a==='accm'){let [y,m]=ym.split('-').map(Number);m+=+t.dataset.d;if(m<1){m=12;y--}if(m>12){m=1;y++}ym=`${y}-${pad(m)}`;render();accDetail(id)}
+  else if(a==='rsvask0')doneForm();
+  else if(a==='rsvask'){const r=S.records.find(x=>x.id===id),full=r.type==='in'?r.amt:r.amt2,v=S.reserves.find(x=>x.id===$('#ra-v').value),d=r2(parseFloat($('#ra-amt').value.replace(/,/g,'')));if(!(d>0)||d>full){$('#err').textContent='金額要大於 0，且不能超過這筆的 '+num(full)+'。';return}v.log.push({id:uid(),date:r.date,d,type:'add',note:(r.type==='in'?'收入：':'轉入：')+(r.item||''),src:r.id,full});save();doneForm()}
   else if(a==='cnew')cardForm();
   else if(a==='cedit')cardForm(id);
   else if(a==='csave')cSave(id);
